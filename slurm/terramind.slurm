@@ -2,12 +2,12 @@
 
 #SBATCH --job-name=Terramind
 #SBATCH --account=PGS0413
-#SBATCH --gpus-per-node=1
-#SBATCH --nodes=1
+#SBATCH --gpus-per-node=2
+#SBATCH --nodes=4
 #SBATCH --ntasks=2
 #SBATCH --cpus-per-task=8
-#SBATCH --time=00:30:00
-#SBATCH --mem=16G
+#SBATCH --time=08:00:00
+#SBATCH --mem=32G
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
 
@@ -98,7 +98,7 @@ case $DATA_SIZE in
     ;;
   test)
     CMD=(
-      python3 -u -m crop_damage "--config-name=terramind_test"
+      python3 -u -m crop_damage "--config-name=segmentation/terramind_test"
     )
     ;;
   *)

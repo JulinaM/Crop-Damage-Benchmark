@@ -1,0 +1,17 @@
+# @package _global_
+# croma_burnt_sweep with the S2 bands passed by name (see
+# croma_flood_bandfix_sweep.yaml): B1 zero-filled, NDVI dropped.
+defaults:
+  - croma_burnt_sweep
+  - _self_
+
+experiment_name: ${task}_croma_burnt_bandfix
+
+encoder:
+  build_kwargs:
+    optical_bands: ["COASTAL_AEROSOL", "BLUE", "GREEN", "RED", "RED_EDGE_1", "RED_EDGE_2", "RED_EDGE_3",
+                    "NIR_BROAD", "NIR_NARROW", "WATER_VAPOR", "SWIR_1", "SWIR_2"]
+
+hydra:
+  run:
+    dir: ${hydra:runtime.cwd}/data/experiments/sweeps/croma_burnt_bandfix/${now:%Y-%m-%d_%H%M%S}_${oc.env:WANDB_RUN_ID,local}

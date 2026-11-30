@@ -1,0 +1,23 @@
+# Follow-up to sweeps/croma_flood_bandfix.yaml, whose best learning rate (1.2e-4)
+# sat at the top of its grid: extend upwards. Same config and protocol (12
+# epochs, no early termination); its runs land in the same run dir, and the
+# evaluation ranks both sweeps together (SWEEP_ID=<first>+<this>).
+project: Crop-Damage-Benchmark
+entity: julinam-kent-state-university
+name: croma_flood_bandfix_lr2
+program: crop_damage/main.py
+method: grid
+metric:
+  name: best/IoU
+  goal: maximize
+parameters:
+  model.learning_rate:
+    values: [2.5e-4, 5.0e-4]
+command:
+  - ${env}
+  - python3
+  - -u
+  - -m
+  - crop_damage
+  - --config-name=segmentation/croma_flood_bandfix_sweep
+  - ${args_no_hyphens}

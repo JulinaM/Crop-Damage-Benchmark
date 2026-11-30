@@ -1,0 +1,20 @@
+# @package _global_
+# terramind_flood_sweep with the S2 bands passed by name. The shards carry
+# B2..B12 (no B1) plus NDVI; without this TerraMind received every band one
+# slot off. Terratorch builds the S2 patch embedding for exactly these 11
+# bands from the pretrained per-band weights (B1 left out, NDVI dropped).
+defaults:
+  - terramind_flood_sweep
+  - _self_
+
+experiment_name: ${task}_terramind_flood_bandfix
+
+encoder:
+  build_kwargs:
+    bands:
+      S2L2A: ["BLUE", "GREEN", "RED", "RED_EDGE_1", "RED_EDGE_2", "RED_EDGE_3", "NIR_BROAD", "NIR_NARROW", "WATER_VAPOR", "SWIR_1", "SWIR_2"]
+      S1GRD: ["VV", "VH"]
+
+hydra:
+  run:
+    dir: ${hydra:runtime.cwd}/data/experiments/sweeps/terramind_flood_bandfix/${now:%Y-%m-%d_%H%M%S}_${oc.env:WANDB_RUN_ID,local}

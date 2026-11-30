@@ -2,27 +2,36 @@
 
 #SBATCH --job-name=Prithvi
 #SBATCH --account=PGS0413
-#SBATCH --gpus-per-node=1
-#SBATCH --nodes=1
+#SBATCH --gpus-per-node=2
+#SBATCH --nodes=4
 #SBATCH --ntasks=2
 #SBATCH --cpus-per-task=8
-#SBATCH --time=00:30:00
-#SBATCH --mem=16G
+#SBATCH --time=08:00:00
+#SBATCH --mem=32G
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
 
 set -Eeuo pipefail
 
 ## USAGE::
-# Minimal (default): sbatch slurm/prithvi.slurm
-# Debug infra logs: sbatch --export=DATA_SIZE=large,SLURM_LOG_LEVEL=debug slurm/prithvi.slurm
+# Minimal (default): sbatch slurm/prithvi.slurm  # task=seg dataset=f -> segmentation/prithvi_flood
+# Choose task/dataset: sbatch --export=TASK=cd,DATASET=b slurm/prithvi.slurm
+# Quick smoke test: sbatch --export=DATA_SIZE=test slurm/prithvi.slurm
+# Debug infra logs: sbatch --export=DATA_SIZE=test,SLURM_LOG_LEVEL=debug slurm/prithvi.slurm
 
 DATA_SIZE=${DATA_SIZE:-large} #large|test
+TASK="${TASK:-seg}"       # seg|cd
+DATASET="${DATASET:-b}"   # f|b|p
 SLURM_LOG_LEVEL="${SLURM_LOG_LEVEL:-minimal}"  # minimal|debug
 PROJ_DIR="/users/PGS0218/julina/projects/geography/Crop-Damage-Benchmark/"
 LOG_DIR="${PROJ_DIR}/data/slurm_logs"
-LOG_STEM="prithvi-${DATA_SIZE//_/-}" ;;
+if [[ "${DATA_SIZE}" == "test" ]]; then
+  LOG_STEM="prithvi-test"
+else
+  LOG_STEM="prithvi-${TASK}-${DATASET}"
+fi
 
+mkdir -p "${LOG_DIR}"
 exec > "${LOG_DIR}/${LOG_STEM}_${SLURM_JOB_ID}.out" 2> "${LOG_DIR}/${LOG_STEM}_${SLURM_JOB_ID}.err"
 
 timestamp() { date +"%Y-%m-%d %H:%M:%S %Z"; }
@@ -58,13 +67,38 @@ export HYDRA_FULL_ERROR=1
 
 case $DATA_SIZE in
   large)
+    case $TASK in
+      seg) TASK_DIR="segmentation" ;;
+      cd)  TASK_DIR="change_detection" ;;
+      *)
+        >&2 echo "ERROR: Invalid TASK '${TASK}'. Valid options: {seg|cd}"
+        exit 2
+        ;;
+    esac
+
+    case $DATASET in
+      f) DATASET_NAME="flood" ;;
+      b) DATASET_NAME="burnt" ;;
+      p) DATASET_NAME="pooled" ;;
+      *)
+        >&2 echo "ERROR: Invalid DATASET '${DATASET}'. Valid options: {f|b|p}"
+        exit 2
+        ;;
+    esac
+
+    CONFIG_NAME="${TASK_DIR}/prithvi_${DATASET_NAME}"
+    if [[ ! -f "${PROJ_DIR}/configs/${CONFIG_NAME}.yaml" ]]; then
+      >&2 echo "ERROR: Config 'configs/${CONFIG_NAME}.yaml' does not exist (TASK=${TASK} not yet implemented for change_detection? see configs/change_detection/README.md)."
+      exit 2
+    fi
+
     CMD=(
-      python3 -u -m crop_damage "--config-name=prithvi_large"
+      python3 -u -m crop_damage "--config-name=${CONFIG_NAME}"
     )
     ;;
   test)
     CMD=(
-      python3 -u -m crop_damage "--config-name=prithvi_test"
+      python3 -u -m crop_damage "--config-name=segmentation/prithvi_test"
     )
     ;;
   *)

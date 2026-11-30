@@ -1,0 +1,18 @@
+# @package _global_
+# terramind_burnt_sweep with the S2 bands passed by name (see
+# terramind_flood_bandfix_sweep.yaml): 11 real bands, B1 left out, NDVI dropped.
+defaults:
+  - terramind_burnt_sweep
+  - _self_
+
+experiment_name: ${task}_terramind_burnt_bandfix
+
+encoder:
+  build_kwargs:
+    bands:
+      S2L2A: ["BLUE", "GREEN", "RED", "RED_EDGE_1", "RED_EDGE_2", "RED_EDGE_3", "NIR_BROAD", "NIR_NARROW", "WATER_VAPOR", "SWIR_1", "SWIR_2"]
+      S1GRD: ["VV", "VH"]
+
+hydra:
+  run:
+    dir: ${hydra:runtime.cwd}/data/experiments/sweeps/terramind_burnt_bandfix/${now:%Y-%m-%d_%H%M%S}_${oc.env:WANDB_RUN_ID,local}

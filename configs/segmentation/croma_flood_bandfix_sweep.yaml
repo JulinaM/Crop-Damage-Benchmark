@@ -1,0 +1,19 @@
+# @package _global_
+# croma_flood_sweep with the S2 bands passed by name. CROMA's optical encoder
+# takes the 12 S2 bands without cirrus (B1..B9, B8A, B11, B12); the shards
+# carry B2..B12 plus NDVI, so B1 (COASTAL_AEROSOL) is zero-filled and NDVI
+# dropped. Without this CROMA received every band one slot off.
+defaults:
+  - croma_flood_sweep
+  - _self_
+
+experiment_name: ${task}_croma_flood_bandfix
+
+encoder:
+  build_kwargs:
+    optical_bands: ["COASTAL_AEROSOL", "BLUE", "GREEN", "RED", "RED_EDGE_1", "RED_EDGE_2", "RED_EDGE_3",
+                    "NIR_BROAD", "NIR_NARROW", "WATER_VAPOR", "SWIR_1", "SWIR_2"]
+
+hydra:
+  run:
+    dir: ${hydra:runtime.cwd}/data/experiments/sweeps/croma_flood_bandfix/${now:%Y-%m-%d_%H%M%S}_${oc.env:WANDB_RUN_ID,local}

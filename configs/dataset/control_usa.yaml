@@ -1,0 +1,17 @@
+# Sen1Floods11 USA cropland chips packaged by
+# dataset_construction/package_control_chips.py: an external test set with
+# hand-labelled water inside cropland. Use as EVAL_CONFIG for eval_checkpoint.
+eval_loaders:
+  external_usa:
+    dataset: agdamage_shard
+    data_root: data/input/control_usa
+    hazards: [Control]
+    split: test
+    modalities:
+      S2L2A: {}
+      S1GRD: {}
+    label_band: 1
+    label_nodata: 255
+    class_remap: {1: 2, 2: 1, 3: 0, 4: 0}
+    patch_size: 224
+    num_workers: 2

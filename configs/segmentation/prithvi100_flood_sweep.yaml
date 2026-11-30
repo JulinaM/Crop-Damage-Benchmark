@@ -1,0 +1,20 @@
+# @package _global_
+# Prithvi-EO-2.0 100M variant of prithvi_flood_sweep.yaml: identical data and
+# training protocol, only the frozen encoder is swapped from the tiny model
+# (5.7M) to the 100M one (ViT-B class), so the foundation-model comparison is
+# size-matched with TerraMind base and CROMA base.
+defaults:
+  - prithvi_flood_sweep
+  - _self_
+
+experiment_name: ${task}_prithvi100_flood
+
+encoder:
+  version: prithvi_eo_v2_100_tl
+  # 12 transformer blocks, embed dim 768 -- same feature levels as the tiny run.
+  token_dim: 768
+  feature_indices: [3, 5, 7, 9, 11]
+
+hydra:
+  run:
+    dir: ${hydra:runtime.cwd}/data/experiments/sweeps/prithvi100_flood/${now:%Y-%m-%d_%H%M%S}_${oc.env:WANDB_RUN_ID,local}

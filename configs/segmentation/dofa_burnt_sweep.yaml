@@ -1,0 +1,29 @@
+# @package _global_
+# Frozen DOFA base on the burnt dataset, set up for W&B sweeps (see
+# sweeps/dofa_burnt.yaml). Data, decoder, change fusion and training protocol
+# come from prithvi_burnt_sweep.yaml unchanged; only the encoder is replaced.
+defaults:
+  - prithvi_burnt_sweep
+  - _self_
+
+experiment_name: ${task}_dofa_burnt
+
+encoder:
+  name: DOFA
+  version: dofa_base_patch16_224
+  pretrained: true
+  finetune: false
+  modalities: ["S2L2A", "S1GRD"]
+  # ViT-B: 12 blocks, 768-wide tokens, patch 16 -- same levels as TerraMind/Prithvi.
+  token_dim: 768
+  feature_indices: [3, 5, 7, 9, 11]
+  build_kwargs:
+    # Optical + SAR stacked into one image, as for Prithvi (and as PANGAEA
+    # does for DOFA). All 11 S2 spectral bands; the shards' NDVI channel is
+    # left out because it has no wavelength. VV/VH use wavelength 5.405.
+    model_bands: ["BLUE", "GREEN", "RED", "RED_EDGE_1", "RED_EDGE_2", "RED_EDGE_3",
+                  "NIR_BROAD", "NIR_NARROW", "WATER_VAPOR", "SWIR_1", "SWIR_2", "VV", "VH"]
+
+hydra:
+  run:
+    dir: ${hydra:runtime.cwd}/data/experiments/sweeps/dofa_burnt/${now:%Y-%m-%d_%H%M%S}_${oc.env:WANDB_RUN_ID,local}

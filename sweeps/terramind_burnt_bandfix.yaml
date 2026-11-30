@@ -1,0 +1,22 @@
+# Band-fixed TerraMind on Burnt: 4 learning rates (the Flood band-fix grid plus
+# 2.5e-4, since CROMA's Flood optimum moved to the top of that grid), full 12
+# epochs each, no early termination.
+project: Crop-Damage-Benchmark
+entity: julinam-kent-state-university
+name: terramind_burnt_bandfix
+program: crop_damage/main.py
+method: grid
+metric:
+  name: best/IoU
+  goal: maximize
+parameters:
+  model.learning_rate:
+    values: [3.0e-5, 6.0e-5, 1.2e-4, 2.5e-4]
+command:
+  - ${env}
+  - python3
+  - -u
+  - -m
+  - crop_damage
+  - --config-name=segmentation/terramind_burnt_bandfix_sweep
+  - ${args_no_hyphens}
