@@ -3,6 +3,8 @@ from typing import Iterable, Sequence
 import torch.nn as nn
 from terratorch.registry import BACKBONE_REGISTRY
 
+from crop_damage.models.bands import select_bands
+
 
 class TerraMindEncoder(nn.Module):
     """
@@ -27,6 +29,13 @@ class TerraMindEncoder(nn.Module):
         self.finetune = finetune
         self.modalities = tuple(modalities)
         self.build_kwargs = dict(build_kwargs)
+        # Optional {modality: [band names]}. When set, terratorch loads the
+        # pretrained patch-embed weights band by band and forward() reorders
+        # the shard channels to match. Without it, the raw shard channels are
+        # passed as-is, which misaligns S2 (the shards have no B1 and end in
+        # NDVI) -- kept only so older runs stay reproducible.
+        bands = self.build_kwargs.get("bands")
+        self.bands = {str(k): list(v) for k, v in dict(bands).items()} if bands else None
 
         self.model = BACKBONE_REGISTRY.build(
             version,
@@ -41,6 +50,11 @@ class TerraMindEncoder(nn.Module):
                 param.requires_grad = False
 
     def forward(self, x):
+        if self.bands:
+            x = {
+                modality: select_bands(image, modality, self.bands[modality]) if modality in self.bands else image
+                for modality, image in x.items()
+            }
         return self.model(x)
 
     @property

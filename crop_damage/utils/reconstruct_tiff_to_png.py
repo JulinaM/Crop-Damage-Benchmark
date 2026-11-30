@@ -44,9 +44,18 @@ DIFF_COLORS = {
     2: np.array([224, 138,  60], dtype=np.uint8),   # error       – muted amber
 }
 
+# Crop growth stage at flood time (chip sidecar 'phenology.stage_at_flood')
+STAGE_COLORS = {
+    'green-up':      '#8bc34a',
+    'peak/maturity': '#2e7d32',
+    'senescence':    '#c9a227',
+    'dormant':       '#8d6e63',
+    'none':          '#9aa5b1',
+}
+
 # Legend entries rendered on the figure
 LEGEND_ENTRIES = {
-    'Ground Truth / Prediction': [
+    'True Labels / Prediction': [
         ('#1e1e1e', 'Background'),
         ('#3a7d44', 'No Damage'),
         ('#b4303a', 'Damage'),
@@ -109,6 +118,12 @@ def _load_eval_loader_cfg(run_dir: Path, eval_dir: Path) -> dict | None:
     config -- used to rebuild ground-truth labels straight from the AgDamage
     shards, since Evaluator (crop_damage/Evaluator.py) only ever persists
     *predictions* as GeoTIFFs, never ground truth."""
+    # Evals run after the fact by crop_damage.utils.eval_checkpoint (e.g. on
+    # sweep trials, whose hydra config has eval_loaders disabled) record the
+    # loader config they used next to their outputs.
+    standalone_path = eval_dir / 'eval_loader.yaml'
+    if standalone_path.exists():
+        return load_config(standalone_path)
     config_path = _find_hydra_config(run_dir)
     if config_path is None:
         return None
@@ -228,7 +243,9 @@ def make_poster_figure(
     pred_name:      str,
     output_path:    Path,
     config_info: dict,
-    display_method: False
+    display_method: False,
+    fig_title: str = 'Flood Damage Mapping (Holdout Set)',
+    phenology: dict | None = None,
 ) -> None:
     """
     Render a single three-panel poster figure and save as 300 DPI TIFF.
@@ -243,6 +260,9 @@ def make_poster_figure(
     label_name     : filename of the label GeoTIFF (subtitle text)
     pred_name      : filename of the prediction GeoTIFF (subtitle text)
     output_path    : destination .tiff path
+    phenology      : optional chip phenology (keys 'stage', and optionally
+                     'flood_date', 'agreement'); adds a crop-stage entry to
+                     the legend
     """
     # ------------------------------------------------------------------
     # Typography  (fall back to DejaVu Sans if Helvetica is unavailable)
@@ -250,7 +270,7 @@ def make_poster_figure(
     available = {f.name for f in font_manager.fontManager.ttflist}
     sans = 'Helvetica' if 'Helvetica' in available else 'DejaVu Sans'
 
-    TITLE_SIZE  = 22   # panel letter + label  (A) Ground Truth
+    TITLE_SIZE  = 22   # panel letter + label  (A) True Labels
     METRIC_SIZE = 16   # IoU / F1 annotation
     LEGEND_SIZE = 13
     SUPTITLE_SIZE = 14
@@ -282,7 +302,7 @@ def make_poster_figure(
     ax_diff  = fig.add_subplot(gs[0, 2])
 
     panels = [
-        (ax_truth, label_rgb,      '(a)  Ground Truth'),
+        (ax_truth, label_rgb,      '(a)  True Labels'),
         (ax_pred,  prediction_rgb, '(b)  Predicted'),
         (ax_diff,  diff_rgb,       '(c)  Difference'),
     ]
@@ -309,7 +329,7 @@ def make_poster_figure(
     # ------------------------------------------------------------------
     fig.text(
         0.5, 0.97,
-        'Flood Damage Mapping (Holdout Set)',
+        fig_title,
         ha='center', va='top',
         fontsize=18, fontfamily=sans, fontweight='bold', color='#111111',
     )
@@ -352,6 +372,16 @@ def make_poster_figure(
         _patch('#4a90c4', 'Agreement'),
         _patch('#e08a3c', 'Error'),
     ]
+    if phenology:
+        stage = phenology.get('stage') or 'none'
+        legend_handles.append(_patch(STAGE_COLORS.get(stage, '#9aa5b1'), f'Crop stage: {stage}'))
+        details = []
+        if phenology.get('flood_date'):
+            details.append(f"Flood date: {phenology['flood_date']}")
+        if phenology.get('agreement') is not None:
+            details.append(f"Stage agreement: {phenology['agreement']:.0%}")
+        for text in details:
+            legend_handles.append(mpatches.Patch(facecolor='none', edgecolor='none', label=text))
     # bbox_to_anchor in figure coordinates: left edge of the legend column
     legend_x = panels_right + 0.02
     fig.legend(
@@ -435,6 +465,16 @@ import yaml
 def load_config(config_path: Path) -> dict:
     with open(config_path, 'r') as f:
         return yaml.safe_load(f)
+
+
+HAZARD_TITLES = {'Flooded': 'Flood', 'Flood': 'Flood', 'Burnt': 'Burnt'}
+SPLIT_TITLES = {'test': 'Test Set', 'ood_holdout': 'OOD Holdout Set'}
+
+
+def figure_title(loader_cfg: dict) -> str:
+    hazards = ' + '.join(HAZARD_TITLES.get(h, h) for h in loader_cfg.get('hazards', []))
+    split = loader_cfg.get('split', 'test')
+    return f"{hazards} Damage Mapping ({SPLIT_TITLES.get(split, split)})"
 
 
 def extract_config_params(cfg: dict, keys: list) -> dict:
@@ -536,7 +576,8 @@ def main(run_dirr=None, display_method=False, config_keys=None, eval_name=None, 
             pred_name      = pred_path.name,
             output_path    = out_path,
             config_info    = config_info,
-            display_method = display_method
+            display_method = display_method,
+            fig_title      = figure_title(loader_cfg),
         )
 
     # print('\nAll tiles complete.')

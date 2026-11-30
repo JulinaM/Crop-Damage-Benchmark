@@ -19,6 +19,7 @@ import warnings
 from pathlib import Path
 
 import pandas as pd
+import rasterio
 import torch
 import torch.nn.functional as F
 from rasterio.io import MemoryFile
@@ -28,6 +29,19 @@ from torchvision import transforms
 from crop_damage.models.utils import RandomFlipPair, RandomRotationPair, standardize
 
 LOGGER = logging.getLogger(__name__)
+
+# Every chip .tif has >3 bands without ExtraSamples tags set (they're written
+# as generic multi-band stacks, not RGB(+alpha) imagery) -- GDAL logs a
+# CPLE_AppDefined warning per file open flagging the mismatch, but reads all
+# bands correctly regardless. Silence just this message via rasterio's GDAL
+# error-to-logging bridge (logger "rasterio._env") rather than the whole
+# logger, so other rasterio warnings/errors still surface.
+class _SuppressExtraSamplesWarning(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        return "ExtraSamples doesn't match SamplesPerPixel" not in record.getMessage()
+
+
+logging.getLogger("rasterio._env").addFilter(_SuppressExtraSamplesWarning())
 
 # Shard rasters carry no GDAL band descriptions, so bands are selected by
 # position/count rather than by name (unlike DataLoader.py's
@@ -39,6 +53,14 @@ _MODALITY_PRE_POST_KEYS = {
     "S2L2A": ("s2_pre", "s2_post"),
     "S1GRD": ("s1_pre", "s1_post"),
 }
+
+# AlphaEarth annual embeddings are not in the shards; they're cached by
+# dataset_construction/fetch_alphaearth.py as
+# <alphaearth_root>/<hazard>/alphaearth/<year>/<chip_id>.tif (int8, 64 bands,
+# embedding * 127). There is one embedding per calendar year, so for an event
+# in year Y "before" is year Y-1 and "after" is year Y.
+ALPHAEARTH = "AlphaEarth"
+ALPHAEARTH_BANDS = 64
 
 # Label raster is 5 bands, uint8, nodata=255. Confirmed empirically (see
 # scratchpad inspect_labels.py run) against the JSON sidecar's
@@ -60,10 +82,18 @@ class AgDamageShardDataset(Dataset):
         data_root: path to AgDamage_v2/ (contains one directory per hazard).
         hazards: list of hazard directory names, e.g. ["Flood"], ["Burnt"],
             or ["Flood", "Burnt"] for pooled training / leave-one-hazard-out.
-        split: "train", "val", or "test" -- must match a value in manifest's
-            `split` column (splits are event-grouped and leakage-checked
-            upstream; never re-derive splits here).
-        modalities: which modalities to load, subset of ("S2L2A", "S1GRD").
+        split: "train", "val", "test", or "ood_holdout" -- must match a value
+            in manifest's `split` column (splits are event-grouped and
+            leakage-checked upstream; never re-derive splits here).
+            "ood_holdout" is a cross-region generalization test set carved out
+            *before* the train/val/test split (see repackage_agdamage.py's
+            carve_ood()/quantile_stratified_split()) -- pass mode="test" with
+            this split for evaluation the same way you would for "test".
+        modalities: which modalities to load, subset of ("S2L2A", "S1GRD"),
+            or ("AlphaEarth",) alone. Chips without both cached AlphaEarth
+            years are dropped (logged).
+        alphaearth_root: root holding <hazard>/alphaearth/; defaults to
+            data_root.
         label_band: 1-indexed band of label.tif to use as the segmentation
             target (see DEFAULT_LABEL_CLASS_REMAP docstring above).
         class_remap: raw label value -> training class id. Values not present
@@ -103,6 +133,7 @@ class AgDamageShardDataset(Dataset):
         preload: bool = False,
         max_chips: int | None = None,
         mode: str = "train_val",
+        alphaearth_root=None,
     ):
         if mode not in ("train_val", "test"):
             raise ValueError(f"Invalid mode '{mode}'. Must be 'train_val' or 'test'.")
@@ -117,6 +148,10 @@ class AgDamageShardDataset(Dataset):
         self.hazards = list(hazards)
         self.split = split
         self.modalities = list(modalities)
+        if ALPHAEARTH in self.modalities and len(self.modalities) > 1:
+            raise ValueError(f"'{ALPHAEARTH}' can't be combined with other modalities, got {self.modalities}.")
+        self.alphaearth_root = Path(alphaearth_root) if alphaearth_root else self.data_root
+        self._event_years: dict[str, int] = {}
         self.label_band = label_band
         self.label_nodata = label_nodata
         self.ignore_index = ignore_index
@@ -164,10 +199,52 @@ class AgDamageShardDataset(Dataset):
             except Exception:
                 manifest = pd.read_csv(hazard_dir / "manifest.csv")
             manifest = manifest[manifest["split"] == self.split]
+            # ~3% of Burnt chips have no s1_pre/s1_post member in their shard
+            # tar (flagged by the manifest's `has_s1` column) -- skip them
+            # when S1GRD is requested, rather than crashing with a KeyError
+            # on tar.extractfile() deep inside a DataLoader worker.
+            if "S1GRD" in self.modalities and "has_s1" in manifest.columns:
+                n_before = len(manifest)
+                manifest = manifest[manifest["has_s1"]]
+                n_dropped = n_before - len(manifest)
+                if n_dropped:
+                    LOGGER.info(
+                        "AgDamageShardDataset: dropping %d/%d %s chips (split=%s) with no S1 data",
+                        n_dropped, n_before, hazard, self.split,
+                    )
+            if ALPHAEARTH in self.modalities:
+                manifest = self._drop_chips_without_alphaearth(manifest, hazard)
             for _, row in manifest.iterrows():
+                self._event_years[row["chip_id"]] = pd.Timestamp(row["event_date_start"]).year
                 shard_path = hazard_dir / "shards" / self.split / row["shard"]
                 rows.append((hazard, shard_path, row["chip_id"], row["event_id"]))
         return rows
+
+    def _alphaearth_path(self, hazard: str, chip_id: str, year: int) -> Path:
+        return self.alphaearth_root / hazard / "alphaearth" / str(year) / f"{chip_id}.tif"
+
+    def _drop_chips_without_alphaearth(self, manifest: pd.DataFrame, hazard: str) -> pd.DataFrame:
+        years = pd.to_datetime(manifest["event_date_start"]).dt.year
+        has_both = [
+            self._alphaearth_path(hazard, chip_id, year - 1).exists()
+            and self._alphaearth_path(hazard, chip_id, year).exists()
+            for chip_id, year in zip(manifest["chip_id"], years)
+        ]
+        n_dropped = len(manifest) - sum(has_both)
+        if n_dropped:
+            LOGGER.warning(
+                "AgDamageShardDataset: dropping %d/%d %s chips (split=%s) without cached AlphaEarth "
+                "embeddings for both the event year and the year before",
+                n_dropped, len(manifest), hazard, self.split,
+            )
+        return manifest[has_both]
+
+    def _read_alphaearth(self, hazard: str, chip_id: str, year: int) -> torch.Tensor:
+        with rasterio.open(self._alphaearth_path(hazard, chip_id, year)) as src:
+            arr = src.read()
+        if arr.shape[0] != ALPHAEARTH_BANDS:
+            raise ValueError(f"AlphaEarth {chip_id} ({year}) has {arr.shape[0]} bands, expected {ALPHAEARTH_BANDS}.")
+        return torch.from_numpy(arr.astype("float32") / 127.0)
 
     def event_id_for_chip(self, i: int) -> str:
         """Event grouping key for chip i (manifest's `event_id` column) --
@@ -214,7 +291,8 @@ class AgDamageShardDataset(Dataset):
         # populates lazily, post-fork, inside each worker's own process.
         hazard, shard_path, chip_id, _event_id = self.index[i]
         first_mod = self.modalities[0]
-        pre_key, _ = _MODALITY_PRE_POST_KEYS[first_mod]
+        # AlphaEarth is cached on each chip's label grid, so the label gives the shape.
+        pre_key = "label" if first_mod == ALPHAEARTH else _MODALITY_PRE_POST_KEYS[first_mod][0]
         with tarfile.open(shard_path, "r") as tar:
             raw = tar.extractfile(f"{chip_id}.{pre_key}.tif").read()
         with MemoryFile(raw) as mf, mf.open() as src:
@@ -287,9 +365,14 @@ class AgDamageShardDataset(Dataset):
 
         before, after = {}, {}
         for name in self.modalities:
-            pre_key, post_key = _MODALITY_PRE_POST_KEYS[name]
-            pre_arr, _ = self._read_raster(tar, chip_id, pre_key, modality=name)
-            post_arr, _ = self._read_raster(tar, chip_id, post_key, modality=name)
+            if name == ALPHAEARTH:
+                year = self._event_years[chip_id]
+                pre_arr = self._read_alphaearth(hazard, chip_id, year - 1)
+                post_arr = self._read_alphaearth(hazard, chip_id, year)
+            else:
+                pre_key, post_key = _MODALITY_PRE_POST_KEYS[name]
+                pre_arr, _ = self._read_raster(tar, chip_id, pre_key, modality=name)
+                post_arr, _ = self._read_raster(tar, chip_id, post_key, modality=name)
             # Pad once per chip (not once per patch): every patch drawn from
             # this chip slices the same padded tensor in _extract_patch, so
             # padding here -- rather than inside _extract_patch -- avoids
@@ -322,6 +405,13 @@ class AgDamageShardDataset(Dataset):
             patch_before = before[name][:, coord_y:coord_y + self.patch_size, coord_x:coord_x + self.patch_size]
             patch_after = after[name][:, coord_y:coord_y + self.patch_size, coord_x:coord_x + self.patch_size]
 
+            if name == ALPHAEARTH:
+                # Embeddings are already unit-length vectors; standardizing
+                # each year separately would erase the before/after shift
+                # the change fusion is meant to detect.
+                before_patch[name] = patch_before.float()
+                after_patch[name] = patch_after.float()
+                continue
             before_patch[name] = standardize(patch_before, dim=1).float()
             after_patch[name] = standardize(patch_after, dim=1).float()
 

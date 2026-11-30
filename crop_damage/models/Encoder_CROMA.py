@@ -7,6 +7,7 @@ from typing import Sequence
 import torch
 import torch.nn as nn
 
+from crop_damage.models.bands import select_bands
 from crop_damage.models.third_party.croma_model import PretrainedCROMA
 
 _VERSION_TO_SIZE = {
@@ -66,6 +67,17 @@ class CromaEncoder(nn.Module):
             )
 
         modality = self.build_kwargs.pop("modality", "both")
+        # Optional list of the 12 optical band names CROMA was pretrained on
+        # (S2 without cirrus/B10: B1..B9, B8A, B11, B12). When set, the shard
+        # channels are reordered to it, B1 is zero-filled and NDVI dropped.
+        # Without it the raw shard channels are passed as-is (misaligned by
+        # one band) -- kept only so older runs stay reproducible.
+        optical_bands = self.build_kwargs.pop("optical_bands", None)
+        self.optical_bands = list(optical_bands) if optical_bands else None
+        if self.optical_bands is not None and len(self.optical_bands) != self.OPTICAL_CHANNELS:
+            raise ValueError(
+                f"CromaEncoder optical_bands must list {self.OPTICAL_CHANNELS} bands, got {len(self.optical_bands)}."
+            )
 
         self.model = PretrainedCROMA(
             pretrained_path=pretrained_path,
@@ -156,6 +168,8 @@ class CromaEncoder(nn.Module):
         s2 = x["S2L2A"]
         if s2.ndim != 4:
             raise ValueError(f"CromaEncoder expects BCHW tensors, got shape {tuple(s2.shape)}.")
+        if self.optical_bands is not None:
+            return select_bands(s2, "S2L2A", self.optical_bands).float()
         if s2.shape[1] != self.OPTICAL_CHANNELS:
             raise ValueError(
                 f"CromaEncoder expected 'S2L2A' with {self.OPTICAL_CHANNELS} channels, got {s2.shape[1]}."

@@ -86,6 +86,7 @@ def build_agdamage_dataset(loader_cfg: DictConfig, split: str, mode: str) -> AgD
         preload=getattr(loader_cfg, "preload", False),
         max_chips=getattr(loader_cfg, "max_chips", None),
         mode=mode,
+        alphaearth_root=getattr(loader_cfg, "alphaearth_root", None),
     )
 
 
