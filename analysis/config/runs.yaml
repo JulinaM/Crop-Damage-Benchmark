@@ -1,0 +1,55 @@
+# Run registry for analysis/ (Analysis 1, step 2). Source of truth: docs/STATUS.md.
+# run_dir is the real folder on disk, relative to repo_root (resolves the two `_best` renames).
+# When canonical cells are re-run from current code, change run_id / run_dir here and regenerate.
+
+repo_root: /users/PGS0218/julina/projects/geography/Crop-Damage-Benchmark
+
+manifests:
+  Flooded: /fs/ess/PGS0413/AgDamage_Benchmark_v2_resharded/Flooded/manifest.parquet
+  Burnt: /fs/ess/PGS0413/AgDamage_Benchmark_v2_resharded/Burnt/manifest.parquet
+
+# eval set -> (eval folder inside the run dir, manifest split), per hazard
+evals:
+  Flooded:
+    test: {folder: in_distribution, split: test}
+    ood: {folder: ood_flood, split: ood_holdout}
+  Burnt:
+    test: {folder: in_distribution, split: test}
+    ood: {folder: ood_holdout, split: ood_holdout}
+
+runs:
+  # ---- Flood, canonical ----
+  - {key: flood_terramind, hazard: Flooded, encoder: TerraMind, variant: bandfix, run_id: wx9bdmmr, appendix: false,
+     run_dir: data/experiments/sweeps/terramind_flood_bandfix/2026-10-27_205902_wx9bdmmr}
+  - {key: flood_croma, hazard: Flooded, encoder: CROMA, variant: bandfix, run_id: 3fzhtojh, appendix: false,
+     run_dir: data/experiments/sweeps/croma_flood_bandfix/2026-10-27_215628_3fzhtojh}
+  - {key: flood_prithvi_tiny, hazard: Flooded, encoder: Prithvi tiny, variant: default, run_id: dunjhkko, appendix: false,
+     run_dir: data/experiments/sweeps/prithvi_flood/2026-10-06_144958_dunjhkko}
+  - {key: flood_prithvi_100m, hazard: Flooded, encoder: Prithvi 100M, variant: default, run_id: sye3213j, appendix: false,
+     run_dir: data/experiments/sweeps/prithvi100_flood/2026-10-15_155608_sye3213j}
+  - {key: flood_dofa, hazard: Flooded, encoder: DOFA, variant: default, run_id: 764rdh7u, appendix: false,
+     run_dir: data/experiments/sweeps/dofa_flood/2026-10-20_010214_764rdh7u_best}
+  - {key: flood_unet, hazard: Flooded, encoder: U-Net, variant: scratch_24ep, run_id: rx7ao3te, appendix: false,
+     run_dir: data/experiments/sweeps/unet_flood/2026-10-12_213759_rx7ao3te}
+  # ---- Burnt, canonical ----
+  - {key: burnt_terramind, hazard: Burnt, encoder: TerraMind, variant: bandfix, run_id: 5klkjnmn, appendix: false,
+     run_dir: data/experiments/sweeps/terramind_burnt_bandfix/2026-10-29_053112_5klkjnmn}
+  - {key: burnt_croma, hazard: Burnt, encoder: CROMA, variant: bandfix, run_id: 9hrvogj4, appendix: false,
+     run_dir: data/experiments/sweeps/croma_burnt_bandfix/2026-10-29_054533_9hrvogj4}
+  - {key: burnt_prithvi_tiny, hazard: Burnt, encoder: Prithvi tiny, variant: default, run_id: dxaxf86k, appendix: false,
+     run_dir: data/experiments/sweeps/prithvi_burnt/2026-10-07_163621_dxaxf86k}
+  - {key: burnt_prithvi_100m, hazard: Burnt, encoder: Prithvi 100M, variant: default, run_id: kyymghjt, appendix: false,
+     run_dir: data/experiments/sweeps/prithvi100_burnt/2026-10-15_160517_kyymghjt}
+  - {key: burnt_dofa, hazard: Burnt, encoder: DOFA, variant: default, run_id: 8no2d5rk, appendix: false,
+     run_dir: data/experiments/sweeps/dofa_burnt/2026-10-20_011305_8no2d5rk}
+  - {key: burnt_unet, hazard: Burnt, encoder: U-Net, variant: scratch_24ep, run_id: gfykqs36, appendix: false,
+     run_dir: data/experiments/sweeps/unet_burnt/2026-10-14_180336_gfykqs36_best}
+  # ---- Appendix: original (shifted) S2 band order ----
+  - {key: flood_terramind_origbands, hazard: Flooded, encoder: TerraMind, variant: original_bands, run_id: cmtyfb4m, appendix: true,
+     run_dir: data/experiments/sweeps/terramind_flood/2026-10-05_125428_cmtyfb4m}
+  - {key: flood_croma_origbands, hazard: Flooded, encoder: CROMA, variant: original_bands, run_id: 9hewmeuj, appendix: true,
+     run_dir: data/experiments/sweeps/croma_flood/2026-10-07_190323_9hewmeuj}
+  - {key: burnt_terramind_origbands, hazard: Burnt, encoder: TerraMind, variant: original_bands, run_id: zpfghpel, appendix: true,
+     run_dir: data/experiments/sweeps/terramind_burnt/2026-10-06_010921_zpfghpel}
+  - {key: burnt_croma_origbands, hazard: Burnt, encoder: CROMA, variant: original_bands, run_id: me2qbx1d, appendix: true,
+     run_dir: data/experiments/sweeps/croma_burnt/2026-10-08_165436_me2qbx1d}
