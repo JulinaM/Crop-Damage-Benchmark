@@ -9,6 +9,7 @@
 /examples/*.csv
 /examples/*.png
 /data/claude-summary/*
-/CLAUDE.md
 /claude-artifacts
 *.pyc
+__pycache__/
+.claude/settings.local.json
