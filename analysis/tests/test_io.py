@@ -85,6 +85,25 @@ class TestLabel(unittest.TestCase):
         np.testing.assert_array_equal(y, [[2, 1], [0, 0]])
 
 
+class TestSidecarFields(unittest.TestCase):
+    def test_flood_and_burnt_keys(self):
+        flood = {"imagery": {"s2_pre": {"date": "2019-12-25", "clear_frac": 0.9},
+                             "s1_post": {"date": "2020-01-09", "pass": "ASCENDING", "rel_orbit": 120}},
+                 "phenology": {"stage_at_flood": "dormant", "stage_agreement": 0.87, "flood_date": "2020-01-01"},
+                 "qc": {"s1_usable": True, "s2_usable": False},
+                 "provenance": {"n_independent": 1, "confirmed_by": ["GFM", "IFRC"]}}
+        f = A.sidecar_fields(flood)
+        self.assertEqual((f["hazard_date"], f["stage_at_event"], f["stage_agreement"]), ("2020-01-01", "dormant", 0.87))
+        self.assertEqual((f["s2_pre_date"], f["s2_pre_clear_frac"], f["s1_post_date"], f["s1_rel_orbit"]),
+                         ("2019-12-25", 0.9, "2020-01-09", 120))
+        self.assertIsNone(f["s2_post_date"])
+        self.assertEqual(f["provenance_confirmed_by"], "GFM;IFRC")
+        burnt = {"phenology": {"stage_at_burn": "peak/maturity", "burn_date": "2020-02-01"}}
+        b = A.sidecar_fields(burnt)
+        self.assertEqual((b["hazard_date"], b["stage_at_event"]), ("2020-02-01", "peak/maturity"))
+        self.assertIsNone(A.sidecar_fields({})["hazard_date"])
+
+
 class TestIgnoreAgreement(unittest.TestCase):
     def test_pred_nonzero_on_ignore_raises(self):
         label = np.array([[0, 1], [2, 1]])

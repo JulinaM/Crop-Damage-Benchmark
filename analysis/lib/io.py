@@ -115,6 +115,44 @@ def load_label(data_root: str | Path, hazard: str, split: str, row: pd.Series, l
     return remap_label(band, class_remap, ignore_index)
 
 
+def load_sidecar(data_root: str | Path, hazard: str, split: str, row: pd.Series) -> dict:
+    """The chip's <chip_id>.json sidecar from its shard tar."""
+    shard = Path(data_root) / hazard / "shards" / split / row["shard"]
+    return json.loads(_open_tar(str(shard)).extractfile(f"{row['chip_id']}.json").read())
+
+
+def sidecar_fields(sidecar: dict) -> dict:
+    """Flat per-chip metadata from a sidecar that the manifest lacks: image dates and clear
+    fractions, S1 geometry, phenology at the event (flood_date / burn_date and stage), QC
+    usability flags, provenance. Missing keys give None."""
+    img = sidecar.get("imagery") or {}
+    phen = sidecar.get("phenology") or {}
+    qc = sidecar.get("qc") or {}
+    prov = sidecar.get("provenance") or {}
+    get = lambda d, k: (d.get(k) if isinstance(d, dict) else None)
+    confirmed = prov.get("confirmed_by")
+    return {
+        "hazard_date": phen.get("flood_date", phen.get("burn_date")),
+        "stage_at_event": phen.get("stage_at_flood", phen.get("stage_at_burn")),
+        "stage_agreement": phen.get("stage_agreement"),
+        "phenology_n_valid_pixels": phen.get("n_valid_pixels"),
+        "growth_cycle": phen.get("growth_cycle"),
+        "s2_pre_date": get(img.get("s2_pre"), "date"),
+        "s2_post_date": get(img.get("s2_post"), "date"),
+        "s1_pre_date": get(img.get("s1_pre"), "date"),
+        "s1_post_date": get(img.get("s1_post"), "date"),
+        "s2_pre_clear_frac": get(img.get("s2_pre"), "clear_frac"),
+        "s2_post_clear_frac": get(img.get("s2_post"), "clear_frac"),
+        "s1_pass": get(img.get("s1_post"), "pass"),
+        "s1_rel_orbit": get(img.get("s1_post"), "rel_orbit"),
+        "qc_s1_usable": qc.get("s1_usable"),
+        "qc_s2_usable": qc.get("s2_usable"),
+        "qc_n_usable_rasters": qc.get("n_usable_rasters"),
+        "provenance_n_independent": prov.get("n_independent"),
+        "provenance_confirmed_by": ";".join(confirmed) if isinstance(confirmed, list) else confirmed,
+    }
+
+
 def check_ignore_agreement(pred: np.ndarray, label: np.ndarray, chip_id: str) -> None:
     """Fail loudly unless every label-ignore pixel is predicted 0 (the Evaluator's invariant;
     a mismatch means wrong chip mapping or crop). Valid pixels predicted 0 are allowed here and
