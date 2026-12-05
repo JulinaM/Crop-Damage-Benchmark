@@ -1,5 +1,7 @@
 ---
 description: Rebuild docs/STATUS.md from evidence in the repo, experiment folders and W&B (read-only discovery)
+
+disable-model-invocation: true
 ---
 
 Rebuild `docs/STATUS.md` from evidence only. The current STATUS.md is an unverified draft:

@@ -13,3 +13,7 @@
 *.pyc
 __pycache__/
 .claude/settings.local.json
+
+# local-only files (not tracked)
+/configs/eval_sets/
+/docs/BFC-BenchV8.docx

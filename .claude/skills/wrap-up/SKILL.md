@@ -1,5 +1,8 @@
 ---
 description: End-of-session log — update STATUS.md, append to LOG.md, propose a commit
+
+disable-model-invocation: true
+
 ---
 
 Wrap up this session:
